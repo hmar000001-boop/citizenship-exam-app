@@ -48,8 +48,12 @@ function repair(l, family) {
     return { ...q, recovered: true, question_stem: m ? SUBJECT[l][1].replace('$1', m[1]) : q.question_stem, key: { ...q.key, correct_option: 'A' }, options: [q.key.correct_answer, ...pick].map((text, k) => ({ label: 'ABCD'[k], text })) };
   });
 }
+// All source content lives in one committed file, so it cannot be half uploaded or git-ignored.
+const PACK_FILE = path.join(process.cwd(), 'content-pack', 'content.json');
+const PACK = fs.existsSync(PACK_FILE) ? JSON.parse(fs.readFileSync(PACK_FILE, 'utf8')) : null;
+const read = (name) => PACK?.[name];
 const num = (id) => Number(id.split(/[-Q]+/).pop());
-const jsonl = (f) => fs.readFileSync(path.join(SRC, 'questions', f), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+const jsonl = (f) => read(`questions/${f}`).trim().split('\n').map((l) => JSON.parse(l));
 const clean = (l, s) => { const t = s.replace(PREFIX[l], '').replace(SUFFIX[l], ''); return t[0].toUpperCase() + t.slice(1); };
 
 function load(l) {
@@ -61,7 +65,7 @@ function load(l) {
   return { keep: [...all.filter((q) => !isFam(q) && !isDoc(q)), ...repair(l, all.filter(isFam))], dropped: all.filter(isDoc) };
 }
 
-const HAND = Object.fromEntries(['en', 'fr'].map((l) => { const f = path.join(SRC, `rewrites_${l}.txt`); return [l, new Map(fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').map((x) => { const [i, ...r] = x.split('|'); return [Number(i), r]; }) : [])]; }));
+const HAND = Object.fromEntries(['en', 'fr'].map((l) => [l, new Map((read(`rewrites_${l}.txt`) ?? '').trim().split('\n').filter(Boolean).map((x) => { const [i, ...r] = x.split('|'); return [Number(i), r]; }))]));
 
 function toQuestion(l, q, id) {
   const tf = q.question_type === 'TRUE_FALSE';
@@ -86,7 +90,7 @@ function oath(l, old) {
 function lessonsFor(l, old, questions) {
   return Array.from({ length: 72 }, (_, i) => {
     const n = i + 1;
-    const md = fs.readFileSync(path.join(SRC, 'summaries', l, `LU-${String(n).padStart(3, '0')}.md`), 'utf8');
+    const md = read(`summaries/${l}/LU-${String(n).padStart(3, '0')}.md`);
     const blocks = md.slice(md.indexOf('\n## ')).split('\n').map((s) => s.trim()).filter((s) => s && !/^## (Summary|Résumé)$/.test(s))
       .map((s) => s.startsWith('## ') ? { k: 'h', t: s.slice(3) } : s.startsWith('- ') ? { k: 'li', t: s.slice(2) } : { k: 'p', t: s });
     if (n === 4) blocks.push(...oath(l, old));
@@ -136,7 +140,7 @@ function sampleBundle(lang) {
 }
 
 function main() {
-  const has = ['content_en.txt', 'content_fr.txt', 'questions', 'summaries'].every((f) => fs.existsSync(path.join(SRC, f)));
+  const has = Boolean(PACK);
   let bundles = { en: sampleBundle('en'), fr: sampleBundle('fr') };
   if (has) {
     const data = { en: load('en'), fr: load('fr') };
@@ -147,7 +151,7 @@ function main() {
       return same ? 100000 + num(e.question_id) : (l === 'en' ? 100000 : 200000) + num(q.question_id);
     };
     for (const l of ['en', 'fr']) {
-      const old = JSON.parse(fs.readFileSync(path.join(SRC, `content_${l}.txt`), 'utf8'));
+      const old = JSON.parse(read(`content_${l}.txt`));
       const list = data[l].keep.map((q) => toQuestion(l, q, id(l, q)));
       const lessons = lessonsFor(l, old, list);
       bundles[l] = {
@@ -157,10 +161,7 @@ function main() {
         glossary: old.data.glossary.map((g) => ({ id: g.id, term: g.word, definition: g.definition })),
       };
     }
-    const rows = ['en', 'fr'].flatMap((l) => data[l].keep.map((q) => [q.question_id, q.question_stem, bundles[l].questions[id(l, q)].text]).filter((r) => r[1] !== r[2]));
-    fs.writeFileSync(path.join(SRC, 'question_changes.csv'), '\ufeff' + [['id', 'before', 'after'], ...rows].map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n'));
-    fs.writeFileSync(path.join(SRC, 'questions_set_aside.json'), JSON.stringify([...data.en.dropped, ...data.fr.dropped], null, 1));
-  } else console.warn('[build-content] sources missing -> writing SAMPLE bundles');
+  } else console.warn('[build-content] content-pack/content.json missing -> writing SAMPLE bundles');
   for (const [l, b] of Object.entries(bundles)) {
     fs.writeFileSync(path.join(OUT, `content.${l}.json`), JSON.stringify(b));
     console.log(`[build-content] ${l}: lessons=${b.lessons.length} questions=${Object.keys(b.questions).length} exams=${b.exams.map((e) => e.questionIds.length)} sample=${b.sample}`);
