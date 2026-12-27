@@ -76,8 +76,8 @@ function toQuestion(l, q, id) {
   const chapterId = 900 + num(q.chapter_id), lessonId = 5000 + num(q.lesson_id);
   const note = staleNote(l, `${q.question_stem} ${first.text}`);
   const fix = (s) => (note ? s : tidy(l, s));
-  const [stem, answer, why] = HAND[l].get(id) ?? [];
-  return { recovered: q.recovered, stale: Boolean(note), id, conceptId: `r3-${id}`, type: tf ? 'tf' : 'mc', text: stem ?? fix(q.question_stem), options: [first, ...opts.filter((o) => o !== first)].map((o) => (tf ? (answer && answer !== first.text ? (o === first ? answer : first.text) : o.text) : o === first && answer ? answer : fix(o.text))), correctIndex: 0, explanation: [why ?? (tidy(l, q.key.explanation.replace(META, '').replace(/^the source (?:states|says|names|dates|places|gives|identifies|reports) (?:that )?/i, (m) => (/that $/i.test(m) ? '' : 'The guide ' + m.slice(11)))) || (l === 'fr' ? 'C’est exact.' : 'This is correct.')), note].filter(Boolean).join(' '), origin: 'lesson', lessonId, chapterId, inferred: false };
+  const [stem, answer, why, wrong] = HAND[l].get(id) ?? [];
+  return { hand: HAND[l].has(id), recovered: q.recovered, stale: Boolean(note), id, conceptId: `r3-${id}`, type: tf ? 'tf' : 'mc', text: stem || fix(q.question_stem), options: wrong ? [answer || fix(first.text), ...wrong.split('~')] : [first, ...opts.filter((o) => o !== first)].map((o) => (tf ? (answer && answer !== first.text ? (o === first ? answer : first.text) : o.text) : o === first && answer ? answer : fix(o.text))), correctIndex: 0, explanation: [why || (tidy(l, q.key.explanation.replace(META, '').replace(/^the source (?:states|says|names|dates|places|gives|identifies|reports) (?:that )?/i, (m) => (/that $/i.test(m) ? '' : 'The guide ' + m.slice(11)))) || (l === 'fr' ? 'C’est exact.' : 'This is correct.')), note].filter(Boolean).join(' '), origin: 'lesson', lessonId, chapterId, inferred: false };
 }
 
 function oath(l, old) {
@@ -101,11 +101,28 @@ function lessonsFor(l, old, questions) {
   });
 }
 
+// Audit words or an obviously longer right answer make a question a poor exam item.
+const weak = (q) => !q.hand && (/guide|caption|photograph|diagram|légende|diagramme|2021/i.test([q.text, ...q.options].join(' ')) || (q.type === 'mc' && q.options[0].length > 1.8 * Math.max(...q.options.slice(1).map((o) => o.length))));
+const EXAM_COUNT = 40;
+// Each chapter is a queue: a question comes back only after the rest of its chapter has been used.
 function examsFor(l, questions) {
   let seed = 7;
   const rnd = () => (seed = (seed * 48271) % 2147483647);
-  const pools = Object.entries(QUOTA).map(([c, n]) => [n, questions.filter((q) => q.chapterId === 900 + Number(c) && !q.recovered && !q.stale).map((q) => [rnd() + (/guide/i.test(q.text) ? 3e9 : 0), q.id]).sort((a, b) => a[0] - b[0]).map((x) => x[1])]);
-  return Array.from({ length: 10 }, (_, i) => ({ id: i + 1, order: i + 1, title: `${l === 'fr' ? 'Examen blanc' : 'Mock Test'} ${i + 1}`, kind: 'mock', durationMin: EXAM_MINUTES, questionIds: pools.flatMap(([n, p]) => p.slice(i * n, (i + 1) * n)) }));
+  const shuffle = (a) => a.map((x) => [rnd(), x]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+  const slots = Object.entries({ 2: 2, 3: 1, 4: 5, 5: 2, 6: 2, 7: 2, 8: 1, 9: 2, 10: 1, 11: 2 }).map(([c, n]) => ({ n, pool: questions.filter((q) => q.chapterId === 900 + Number(c) && !q.recovered && !q.stale && !weak(q)).map((q) => q.id), queue: [] }));
+  return Array.from({ length: EXAM_COUNT }, (_, i) => {
+    const ids = [];
+    for (const s of slots) {
+      for (let k = 0; k < s.n; ) {
+        if (!s.queue.length) s.queue = shuffle(s.pool);
+        const id = s.queue.shift();
+        if (ids.includes(id)) continue;
+        ids.push(id);
+        k++;
+      }
+    }
+    return { id: i + 1, order: i + 1, title: `${l === 'fr' ? 'Examen blanc' : 'Mock Test'} ${i + 1}`, kind: 'mock', durationMin: EXAM_MINUTES, questionIds: ids };
+  });
 }
 
 function sampleBundle(lang) {

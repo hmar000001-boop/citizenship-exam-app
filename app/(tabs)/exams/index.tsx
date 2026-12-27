@@ -75,7 +75,7 @@ export default function ExamsIndex() {
       </Panel>
       {active ? <Panel tone='warning'><Text variant='titleMedium'>{`⏱ ${t('exams.resume')}`}</Text><Text variant='bodySmall'>{t('exams.resumeHint', { title: bundle.exams.find((e) => e.id === active.examId)?.title ?? '' })}</Text><Button mode='contained' onPress={() => open(active.examId)}>{t('common.continue')}</Button></Panel> : null}
       {group('mock', t('exams.mock'))}
-      {group('practice', t('exams.practice'))}
+      {bundle.exams.some((e) => e.kind === 'practice') ? group('practice', t('exams.practice')) : null}
       <Portal><Dialog visible={pending !== null} onDismiss={() => setPending(null)}>
         <Dialog.Title>{t('exams.abandonTitle')}</Dialog.Title><Dialog.Content><Text>{t('exams.abandonBody')}</Text></Dialog.Content>
         <Dialog.Actions><Button onPress={() => setPending(null)}>{t('common.cancel')}</Button><Button onPress={() => { const id = pending; setPending(null); setActive(null); if (id !== null) router.push(`/exams/${id}`); }}>{t('common.confirm')}</Button></Dialog.Actions>
