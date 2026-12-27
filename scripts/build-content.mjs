@@ -96,7 +96,7 @@ function lessonsFor(l, old, questions) {
     if (n === 4) blocks.push(...oath(l, old));
     if (n === 50) blocks.push({ k: 'p', t: l === 'en' ? 'Since 2022, **King Charles III** has been Canada’s Sovereign and Head of State.' : 'Depuis 2022, le **roi Charles III** est le souverain et le chef d’État du Canada.' });
     const note = staleNote(l, blocks.map((b) => b.t).join(' ').match(/[^.]*(circonscriptions|districts|nations)[^.]*/gi)?.join(' ') ?? '');
-    if (note) blocks.push({ k: 'p', t: note });
+    if (note && !blocks.some((b) => /343|56 (members|membres)/.test(b.t))) blocks.push({ k: 'p', t: note });
     return { id: 5000 + n, chapterId: 900 + Number(/CH-(\d+)/.exec(md)[1]), order: n, title: md.split('\n')[0].split('—')[1].trim(), blocks, hasAudio: false, questionIds: questions.filter((q) => q.lessonId === 5000 + n).map((q) => q.id) };
   });
 }
